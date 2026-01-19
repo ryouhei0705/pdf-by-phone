@@ -37,4 +37,4 @@ jobs:
 
       # テストの実行
       - name: Run tests
-        run: pnpm test -- --run
+        run: pnpm test -- --ci
