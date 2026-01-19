@@ -1,0 +1,63 @@
+name: PR Security Check
+
+on:
+  pull_request:
+
+jobs:
+  # --- Next.js のセキュリティチェック ---
+  frontend-security:
+    runs-on: ubuntu-latest
+    env:
+      REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Voltaのセットアップ
+      - name: Setup Volta
+        uses: volta-cli/action@v4
+
+      # pnpmのセットアップ
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      # Node.jsのセットアップ（Voltaが package.json の volta フィールドから自動的にバージョンを読み取る）
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: 'package.json'
+          cache: 'pnpm'
+
+      # reviewdogのセットアップ
+      - name: Setup reviewdog
+        uses: reviewdog/action-setup@v1
+        with:
+          reviewdog_version: latest
+
+      # 依存関係のインストール
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Next.jsの依存関係の脆弱性チェック
+      - name: Run pnpm audit
+        run: |
+          pnpm audit --audit-level=high --json > audit-results.json || true
+          jq -r '.vulnerabilities | to_entries[] | "package.json:1:1: \(.key): \(.value.severity) - \(.value.via[0].title // .value.via[0])"' audit-results.json | reviewdog -efm="%f:%l:%c: %m" -name="npm audit" -reporter=github-pr-review -filter-mode=diff
+        continue-on-error: true
+   
+      # TypeScriptの型チェック
+      - name: Type Check
+        run: |
+          pnpm exec tsc --noEmit --pretty false 2>&1 | reviewdog -efm="%f(%l,%c): error TS%n: %m" -name="TypeScript" -reporter=github-pr-review -filter-mode=diff
+        continue-on-error: true
+
+      # 静的解析チェック
+      - name: Run ESLint (eslint-plugin-security)
+        run: |
+          pnpm exec eslint "**/*.{js,jsx,ts,tsx}" -f json -o eslint-results.json || true
+          cat eslint-results.json | reviewdog -f=eslint -name="ESLint" -reporter=github-pr-review -filter-mode=diff
+        continue-on-error: true
