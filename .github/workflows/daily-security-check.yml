@@ -1,0 +1,51 @@
+name: Daily Security Check
+
+on:
+  schedule:
+    # 毎日 UTC 0:00 (日本時間 9:00) に実行
+    - cron: '0 0 * * *'
+  workflow_dispatch: # 手動実行用ボタン
+
+jobs:
+  security-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Voltaのセットアップ
+      - name: Setup Volta
+        uses: volta-cli/action@v4
+
+      # pnpmのセットアップ
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      # Node.jsのセットアップ（Voltaが package.json の volta フィールドから自動的にバージョンを読み取る）
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: 'package.json'
+          cache: 'pnpm'
+
+      # 依存関係のインストール
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Next.jsの依存関係の脆弱性チェック
+      - name: Run pnpm audit
+        run: pnpm audit --audit-level=high
+
+      # TypeScriptの型チェック
+      - name: Type Check
+        run: pnpm exec tsc --noEmit
+
+      # 静的解析チェック
+      - name: Run ESLint
+        run: pnpm lint
+
+      # Next.jsのビルドチェック
+      - name: Build Check
+        run: pnpm build
